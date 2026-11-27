@@ -1,0 +1,40 @@
+# SSD-Monitor – Projektkontext für Claude Code
+
+## Worum es geht
+Mac mini (Apple Silicon, macOS 27) mit UGREEN-Dock für den Mac mini, darin eine
+1-TB-NVMe-SSD **DIGIERA LNV480T01** (No-Name-Marke, Firmware H241106a).
+Ziel: SSD überwachen und optimal in macOS einbinden.
+
+## Fakten zur SSD (Stand 27.11.2026)
+- Anbindung: `Protocol: PCI-Express` (USB4/Thunderbolt-Tunnel, keine USB-Brücke) → SMART nativ lesbar
+- Volume: `ssd_dock`, APFS, leer; Gerät war `disk6` (Nummer kann sich nach Neustart ändern!)
+- Zweite externe SSD vorhanden: `ssd_extern`, 256 GB, APFS, leer (war `disk4`) – nicht anfassen
+- SMART neu: Health PASSED, 0 % Verschleiß, 47–49 °C idle, 2 Unsafe Shutdowns (Einbau)
+- Warnschwelle des Herstellers 100 °C (unrealistisch hoch) → eigene Schwelle 70 °C
+- NVMe-Selbsttest (`smartctl -t`) unter macOS nicht möglich (Apple-Treiber blockt Admin-Cmd 0x14)
+
+## Dateien
+- `ssd-monitor.sh` – CLI-Script (zsh), auf dem Mac getestet ✅, liegt auch in `~/bin/`
+- `main.swift` – Menüleisten-App (AppKit, ohne Xcode-Projekt), **noch nie kompiliert**
+- `build.sh` – baut mit `swiftc` nach `~/Applications/SSD-Monitor.app`, ad-hoc signiert
+- Log beider Varianten: `~/Library/Application Support/ssd-monitor/ssd-monitor.log`
+- Kopie der App-Quellen auch in `~/bin/SSDMonitor/`
+
+## Offene Schritte
+1. App bauen (`./build.sh`), Compilerfehler beheben, testen (Menü, Mitteilung, „Beim Login starten“)
+2. launchd-Job für das Script ist NICHT eingerichtet – die App übernimmt die regelmäßige Prüfung
+3. Seriennummer aus dem Code in eine Konfigurationsdatei auslagern (vor einer Veröffentlichung)
+4. SSD optimal nutzen:
+   - entscheiden, was auf die SSD kommt (z. B. Fotos/RAW der Astrofotografie, Downloads, VMs,
+     große Bibliotheken) – System und Benutzerordner NICHT auslagern
+   - Energieeinstellungen prüfen (Ruhezustand von Festplatten), Unsafe Shutdowns beobachten
+5. Backup: `ssd_dock` aus den Time-Machine-Ausschlüssen entfernen (externe Laufwerke sind
+   standardmäßig ausgeschlossen); zusätzlich Sicherung auf das Synology-NAS prüfen
+
+## Wichtige Wünsche des Nutzers (Dirk)
+- Kommunikation auf Deutsch, kurz und übersichtlich (ADHS-tauglich)
+- Immer nur EIN Schritt, dann auf sein OK warten
+- Ideen kritisch prüfen, ehrlicher Realitätscheck mit Verbesserungsvorschlag
+- Nichts tun, was das lokale Netzwerk stört
+- Niemals Daten löschen oder formatieren (lokal, NAS, Cloud) ohne ausdrückliche Rückfrage;
+  vor jedem schreibenden disk-Befehl den Volume-Namen prüfen
