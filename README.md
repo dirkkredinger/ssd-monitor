@@ -36,3 +36,6 @@ Erzeugt `~/Applications/SSD-Monitor.app` (ad-hoc signiert) und startet sie.
 
 ## Hinweis
 Unter macOS sind NVMe-Selbsttests (`smartctl -t`) nicht verfügbar – der Apple-Treiber erlaubt nur das Auslesen.
+
+---
+Entwickelt mit Unterstützung von Claude (Anthropic).
