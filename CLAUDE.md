@@ -31,8 +31,8 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
      Symlink `/Applications/World of Warcraft` → dort (für CurseForge + Azeroth-Tagebuch,
      das den Pfad fest eingebaut hat). Original liegt im Papierkorb (Dirk leert selbst).
    - ✅ Steam: Bibliothek `/Volumes/ssd_dock/SteamLibrary` (Standard), Valheim dorthin verschoben
-   - offen: App Store:
-     „Große Apps auf separates Laufwerk“ für künftige Spiele
+   - ✅ App Store: „Große Apps (> 1 GB) auf separates Laufwerk“ → ssd_dock aktiviert
+     (gilt für alle neuen großen Apps, nicht nur Spiele; Pro Tour Golf 4 GB bleibt intern)
    - entscheiden, was auf die SSD kommt (z. B. Fotos/RAW der Astrofotografie, Downloads, VMs,
      große Bibliotheken) – System und Benutzerordner NICHT auslagern
    - Energieeinstellungen prüfen (Ruhezustand von Festplatten), Unsafe Shutdowns beobachten
