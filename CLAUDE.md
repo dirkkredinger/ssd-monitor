@@ -23,8 +23,8 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
 - Kopie der App-Quellen auch in `~/bin/SSDMonitor/`
 
 ## Offene Schritte
-1. ✅ App gebaut, Menü und „Beim Login starten“ getestet. Offen: Alarm-Mitteilung auf
-   `UserNotifications` umstellen (osascript erscheint als „Skript-Editor“), An-/Abstecken testen
+1. ✅ App gebaut und getestet: Menü, „Beim Login starten“, An-/Abstecken,
+   Mitteilungen über `UserNotifications` (erlaubt, Test-Mitteilung kam an)
 2. launchd-Job für das Script ist NICHT eingerichtet – die App übernimmt die regelmäßige Prüfung
 3. ✅ App ohne Seriennummer; nur `ssd-monitor.sh` hat sie noch fest drin (vor Veröffentlichung)
 4. SSD optimal nutzen:

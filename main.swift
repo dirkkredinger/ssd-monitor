@@ -4,6 +4,7 @@
 import AppKit
 import ServiceManagement
 import DiskArbitration
+import UserNotifications
 
 enum Cfg {
     static let smartctl = "/opt/homebrew/bin/smartctl"
@@ -188,16 +189,22 @@ func writeUnsafeLast(_ serial: String, _ n: Int) {
     try? "\(n)\n".write(toFile: unsafePath(serial), atomically: true, encoding: .utf8)
 }
 
+/// Echte macOS-Mitteilung im Namen von „SSD-Monitor“ (Systemeinstellungen → Mitteilungen).
 func notify(_ text: String) {
-    let safe = text.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "'")
-    _ = run("/usr/bin/osascript", ["-e",
-        "display notification \"\(safe)\" with title \"SSD-Monitor\" sound name \"Basso\""])
+    let c = UNMutableNotificationContent()
+    c.title = "SSD-Monitor"
+    c.body = text
+    c.sound = .default
+    let r = UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)
+    UNUserNotificationCenter.current().add(r) { err in
+        if let err { appendLog("Mitteilung fehlgeschlagen: \(err.localizedDescription) [app]") }
+    }
 }
 
 // MARK: - App
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     var timer: Timer?
     var debounce: Timer?
@@ -208,6 +215,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item.button?.title = "SSD …"
+        // Erlaubnis für Mitteilungen (macOS fragt einmalig nach)
+        let un = UNUserNotificationCenter.current()
+        un.delegate = self
+        un.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+            if !ok { appendLog("Mitteilungen nicht erlaubt – bitte in Systemeinstellungen → Mitteilungen aktivieren [app]") }
+        }
         refresh()
         timer = Timer.scheduledTimer(timeInterval: Cfg.interval, target: self,
                                      selector: #selector(refresh), userInfo: nil, repeats: true)
@@ -347,6 +360,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         now.target = self
         menu.addItem(now)
 
+        let test = NSMenuItem(title: "Test-Mitteilung senden", action: #selector(testNotify), keyEquivalent: "")
+        test.target = self
+        menu.addItem(test)
+
         let log = NSMenuItem(title: "Log öffnen", action: #selector(openLog), keyEquivalent: "l")
         log.target = self
         menu.addItem(log)
@@ -366,6 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let key = allAlarms.joined(separator: ", ")
         if !allAlarms.isEmpty && key != lastAlert { notify(key) }
         lastAlert = key
+    }
+
+    @objc func testNotify() {
+        notify("Test: Mitteilungen funktionieren.")
+    }
+
+    /// Mitteilungen auch anzeigen, wenn die App gerade „aktiv“ ist
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 
     @objc func openLog() {

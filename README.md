@@ -10,7 +10,7 @@ z. B. einer NVMe-SSD im UGREEN-Dock für den Mac mini. Liest **nur** Werte über
 - Je Laufwerk: Volumes, freier Speicher, Modell, Größe, Anschluss
 - SMART (nur bei PCIe/Thunderbolt/USB4): Health, Temperatur, Verschleiß, Reserve,
   Unsafe Shutdowns, Datenfehler. Über USB-Adapter gibt macOS kein SMART weiter (⚪️).
-- Prüfung alle 15 Minuten, Mitteilung bei Alarm (einmal pro Problem)
+- Prüfung alle 15 Minuten, Mitteilung bei Alarm (einmal pro Problem), „Test-Mitteilung senden“ im Menü
 - Log: `~/Library/Application Support/ssd-monitor/ssd-monitor.log`
 - Option „Beim Login starten“
 
