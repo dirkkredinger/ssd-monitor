@@ -20,7 +20,6 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
   `diskutil info` – blockiert bei USB aus der App heraus), SMART nur bei Nicht-USB
 - `build.sh` – baut mit `swiftc` nach `~/Applications/SSD-Monitor.app`, ad-hoc signiert
 - Log beider Varianten: `~/Library/Application Support/ssd-monitor/ssd-monitor.log`
-- Kopie der App-Quellen auch in `~/bin/SSDMonitor/`
 
 ## Offene Schritte
 1. ✅ App gebaut und getestet: Menü, „Beim Login starten“, An-/Abstecken,
