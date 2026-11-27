@@ -30,7 +30,8 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
    - ✅ 27.11.2026: World of Warcraft (128 GB) nach `/Volumes/ssd_dock/Spiele/` verschoben,
      Symlink `/Applications/World of Warcraft` → dort (für CurseForge + Azeroth-Tagebuch,
      das den Pfad fest eingebaut hat). Original liegt im Papierkorb (Dirk leert selbst).
-   - offen: Steam-Bibliothek (Valheim, 4,3 GB) per Steam verschieben; App Store:
+   - ✅ Steam: Bibliothek `/Volumes/ssd_dock/SteamLibrary` (Standard), Valheim dorthin verschoben
+   - offen: App Store:
      „Große Apps auf separates Laufwerk“ für künftige Spiele
    - entscheiden, was auf die SSD kommt (z. B. Fotos/RAW der Astrofotografie, Downloads, VMs,
      große Bibliotheken) – System und Benutzerordner NICHT auslagern
