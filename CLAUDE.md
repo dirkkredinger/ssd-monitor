@@ -27,11 +27,16 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
 2. launchd-Job für das Script ist NICHT eingerichtet – die App übernimmt die regelmäßige Prüfung
 3. ✅ App ohne Seriennummer; nur `ssd-monitor.sh` hat sie noch fest drin (vor Veröffentlichung)
 4. SSD optimal nutzen:
+   - ✅ 27.11.2026: World of Warcraft (128 GB) nach `/Volumes/ssd_dock/Spiele/` verschoben,
+     Symlink `/Applications/World of Warcraft` → dort (für CurseForge + Azeroth-Tagebuch,
+     das den Pfad fest eingebaut hat). Original liegt im Papierkorb (Dirk leert selbst).
+   - offen: Steam-Bibliothek (Valheim, 4,3 GB) per Steam verschieben; App Store:
+     „Große Apps auf separates Laufwerk“ für künftige Spiele
    - entscheiden, was auf die SSD kommt (z. B. Fotos/RAW der Astrofotografie, Downloads, VMs,
      große Bibliotheken) – System und Benutzerordner NICHT auslagern
    - Energieeinstellungen prüfen (Ruhezustand von Festplatten), Unsafe Shutdowns beobachten
-5. Backup: `ssd_dock` aus den Time-Machine-Ausschlüssen entfernen (externe Laufwerke sind
-   standardmäßig ausgeschlossen); zusätzlich Sicherung auf das Synology-NAS prüfen
+5. Backup: entschieden – KEIN Time Machine für ssd_dock (bleibt ausgeschlossen); Wichtiges
+   sichert Dirk selbst per Resilio auf die DiskStation. Spiele brauchen kein Backup.
 
 ## Wichtige Wünsche des Nutzers (Dirk)
 - Kommunikation auf Deutsch, kurz und übersichtlich (ADHS-tauglich)
