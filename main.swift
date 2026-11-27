@@ -1,22 +1,29 @@
-// SSD-Monitor – Menüleisten-App für die SSD im UGREEN-Dock
-// Liest nur SMART-Werte (smartctl), verändert nichts an der SSD.
+// SSD-Monitor – Menüleisten-App für externe SSDs
+// Erkennt alle externen Laufwerke automatisch und liest nur Werte aus
+// (diskutil, smartctl). Verändert nichts an den Laufwerken.
 import AppKit
 import ServiceManagement
+import DiskArbitration
 
 enum Cfg {
     static let smartctl = "/opt/homebrew/bin/smartctl"
-    static let serial   = "00AA260500201544"   // Seriennummer ssd_dock
+    static let diskutil = "/usr/sbin/diskutil"
     static let warnTemp = 60                     // ab hier gelb
     static let maxTemp  = 70                     // ab hier Alarm
+    static let maxUsed  = 80                     // Verschleiß in % ab hier Alarm
     static let interval: TimeInterval = 900      // alle 15 Minuten
     static let stateDir = NSHomeDirectory() + "/Library/Application Support/ssd-monitor"
     static let logPath  = stateDir + "/ssd-monitor.log"
-    static let unsafePath = stateDir + "/unsafe_last"
 }
 
-struct Health {
-    var disk = ""
-    var model = ""
+struct Volume: Sendable {
+    var name = ""
+    var mount: String?          // nil = nicht eingehängt
+    var free: Int64?            // Bytes
+}
+
+struct SMART: Sendable {
+    var serial = ""
     var health = "?"
     var crit = "?"
     var temp = -1
@@ -26,19 +33,42 @@ struct Health {
     var media = -1
 }
 
+struct Drive: Sendable {
+    var disk = ""               // z. B. disk6
+    var model = ""
+    var proto = ""              // USB, PCI-Express, Thunderbolt …
+    var size: Int64 = 0
+    var volumes: [Volume] = []
+    var smart: SMART?           // nil = SMART nicht lesbar (z. B. USB)
+
+    var label: String {
+        let names = volumes.map(\.name).filter { !$0.isEmpty }
+        return names.isEmpty ? model : names.joined(separator: ", ")
+    }
+}
+
 // MARK: - Hilfsfunktionen (nur lesen)
 
-func run(_ path: String, _ args: [String]) -> String {
+func run(_ path: String, _ args: [String]) -> Data {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
     let pipe = Pipe()
     p.standardOutput = pipe
     p.standardError = FileHandle.nullDevice
-    do { try p.run() } catch { return "" }
+    do { try p.run() } catch { return Data() }
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
-    return String(decoding: data, as: UTF8.self)
+    return data
+}
+
+func runText(_ path: String, _ args: [String]) -> String {
+    String(decoding: run(path, args), as: UTF8.self)
+}
+
+func plist(_ args: [String]) -> [String: Any] {
+    let data = run(Cfg.diskutil, args)
+    return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] ?? [:]
 }
 
 func val(_ out: String, _ prefix: String) -> String? {
@@ -55,29 +85,77 @@ func num(_ s: String?) -> Int {
     Int((s ?? "").filter { $0.isNumber }) ?? -1
 }
 
-func findDisk() -> String? {
-    let list = run("/usr/sbin/diskutil", ["list", "external", "physical"])
-    for line in list.split(separator: "\n") where line.hasPrefix("/dev/disk") {
-        guard let d = line.split(separator: " ").first.map({ String($0) }) else { continue }
-        if run(Cfg.smartctl, ["-i", d]).contains(Cfg.serial) { return d }
-    }
-    return nil
+func gb(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 
-func check() -> Health? {
-    guard let disk = findDisk() else { return nil }
-    let out = run(Cfg.smartctl, ["-H", "-A", "-i", disk])
-    var h = Health()
-    h.disk   = disk
-    h.model  = val(out, "Model Number:") ?? "?"
-    h.health = val(out, "SMART overall-health") ?? "?"
-    h.crit   = val(out, "Critical Warning:") ?? "?"
-    h.temp   = num(val(out, "Temperature:"))
-    h.used   = num(val(out, "Percentage Used:"))
-    h.spare  = num(val(out, "Available Spare:"))
-    h.unsafe = num(val(out, "Unsafe Shutdowns:"))
-    h.media  = num(val(out, "Media and Data Integrity Errors:"))
-    return h
+func readSMART(_ disk: String) -> SMART? {
+    let out = runText(Cfg.smartctl, ["-H", "-A", "-i", "/dev/" + disk])
+    guard out.contains("SMART overall-health") else { return nil }
+    var s = SMART()
+    s.serial = val(out, "Serial Number:") ?? ""
+    s.health = val(out, "SMART overall-health") ?? "?"
+    s.crit   = val(out, "Critical Warning:") ?? "?"
+    s.temp   = num(val(out, "Temperature:"))
+    s.used   = num(val(out, "Percentage Used:"))
+    s.spare  = num(val(out, "Available Spare:"))
+    s.unsafe = num(val(out, "Unsafe Shutdowns:"))
+    s.media  = num(val(out, "Media and Data Integrity Errors:"))
+    return s
+}
+
+func volume(_ v: [String: Any]) -> Volume? {
+    guard let name = v["VolumeName"] as? String, name != "EFI" else { return nil }
+    var vol = Volume(name: name)
+    if let m = v["MountPoint"] as? String, !m.isEmpty {
+        vol.mount = m
+        let url = URL(fileURLWithPath: m)
+        if let r = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+           let free = r.volumeAvailableCapacityForImportantUsage {
+            vol.free = free
+        }
+    }
+    return vol
+}
+
+/// Alle externen physischen Laufwerke mit ihren Volumes (auch APFS-Container).
+func scan() -> [Drive] {
+    let physical = plist(["list", "-plist", "external", "physical"])["WholeDisks"] as? [String] ?? []
+    let all = plist(["list", "-plist", "external"])["AllDisksAndPartitions"] as? [[String: Any]] ?? []
+
+    return physical.map { disk in
+        var d = Drive(disk: disk)
+        // Eigenschaften über DiskArbitration lesen – öffnet das Gerät nicht
+        // (diskutil info blockiert bei USB-Laufwerken, wenn aus der App aufgerufen).
+        if let session = DASessionCreate(kCFAllocatorDefault),
+           let da = DADiskCreateFromBSDName(kCFAllocatorDefault, session, disk),
+           let desc = DADiskCopyDescription(da) as? [String: Any] {
+            let model = desc[kDADiskDescriptionDeviceModelKey as String] as? String
+            let media = desc[kDADiskDescriptionMediaNameKey as String] as? String
+            d.model = (model ?? media ?? "?").trimmingCharacters(in: .whitespaces)
+            d.proto = desc[kDADiskDescriptionDeviceProtocolKey as String] as? String ?? "?"
+            d.size  = (desc[kDADiskDescriptionMediaSizeKey as String] as? NSNumber)?.int64Value ?? 0
+        }
+
+        for entry in all {
+            let id = entry["DeviceIdentifier"] as? String ?? ""
+            if id == disk {
+                // Partitionen direkt auf dem Laufwerk (z. B. exFAT, HFS+)
+                for p in entry["Partitions"] as? [[String: Any]] ?? [] {
+                    if let v = volume(p) { d.volumes.append(v) }
+                }
+            } else if let stores = entry["APFSPhysicalStores"] as? [[String: Any]],
+                      stores.contains(where: { ($0["DeviceIdentifier"] as? String ?? "").hasPrefix(disk + "s") }) {
+                // APFS-Container, der auf diesem Laufwerk liegt
+                for v in entry["APFSVolumes"] as? [[String: Any]] ?? [] {
+                    if let v = volume(v) { d.volumes.append(v) }
+                }
+            }
+        }
+        // Über USB liefert macOS kein SMART – smartctl dort gar nicht erst aufrufen
+        d.smart = d.proto == "USB" ? nil : readSMART(disk)
+        return d
+    }
 }
 
 func appendLog(_ text: String) {
@@ -94,20 +172,26 @@ func appendLog(_ text: String) {
     }
 }
 
-func readUnsafeLast() -> Int? {
-    guard let s = try? String(contentsOfFile: Cfg.unsafePath, encoding: .utf8) else { return nil }
+// Unsafe Shutdowns je Seriennummer merken
+func unsafePath(_ serial: String) -> String {
+    Cfg.stateDir + "/unsafe_" + serial.filter { $0.isLetter || $0.isNumber }
+}
+
+func readUnsafeLast(_ serial: String) -> Int? {
+    guard let s = try? String(contentsOfFile: unsafePath(serial), encoding: .utf8) else { return nil }
     let n = num(s)
     return n >= 0 ? n : nil
 }
 
-func writeUnsafeLast(_ n: Int) {
+func writeUnsafeLast(_ serial: String, _ n: Int) {
     try? FileManager.default.createDirectory(atPath: Cfg.stateDir, withIntermediateDirectories: true)
-    try? "\(n)\n".write(toFile: Cfg.unsafePath, atomically: true, encoding: .utf8)
+    try? "\(n)\n".write(toFile: unsafePath(serial), atomically: true, encoding: .utf8)
 }
 
 func notify(_ text: String) {
+    let safe = text.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "'")
     _ = run("/usr/bin/osascript", ["-e",
-        "display notification \"\(text)\" with title \"SSD-Monitor\" sound name \"Basso\""])
+        "display notification \"\(safe)\" with title \"SSD-Monitor\" sound name \"Basso\""])
 }
 
 // MARK: - App
@@ -116,64 +200,143 @@ func notify(_ text: String) {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     var timer: Timer?
+    var debounce: Timer?
+    var generation = 0
     var lastAlert = ""
+    var known: Set<String>?     // zuletzt gesehene Laufwerke (für Log)
+    var daSession: DASession?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item.button?.title = "SSD …"
         refresh()
         timer = Timer.scheduledTimer(timeInterval: Cfg.interval, target: self,
                                      selector: #selector(refresh), userInfo: nil, repeats: true)
+        // Anstecken / Auswerfen sofort erkennen
+        let nc = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            nc.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
+        }
+        // Physisches An-/Abstecken erkennen – auch wenn kein Volume eingehängt ist
+        // (z. B. Kabel abziehen nach dem Auswerfen). Nur Meldungen, liest nichts vom Gerät.
+        if let s = DASessionCreate(kCFAllocatorDefault) {
+            daSession = s
+            let ctx = Unmanaged.passUnretained(self).toOpaque()
+            let match = [kDADiskDescriptionMediaWholeKey as String: true] as CFDictionary
+            let cb: DADiskAppearedCallback = { _, ctx in
+                guard let ctx else { return }
+                let me = Unmanaged<AppDelegate>.fromOpaque(ctx).takeUnretainedValue()
+                MainActor.assumeIsolated { me.volumesChanged() }
+            }
+            DARegisterDiskAppearedCallback(s, match, cb, ctx)
+            DARegisterDiskDisappearedCallback(s, match, cb, ctx)
+            DASessionScheduleWithRunLoop(s, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        }
+    }
+
+    /// Mehrere Volumes melden sich kurz nacheinander → 3 s warten, dann einmal prüfen.
+    @objc func volumesChanged() {
+        debounce?.invalidate()
+        debounce = Timer.scheduledTimer(timeInterval: 3, target: self,
+                                        selector: #selector(refresh), userInfo: nil, repeats: false)
     }
 
     @objc func refresh() {
+        generation += 1
+        let gen = generation
         Task {
-            let h = await Task.detached { check() }.value
-            self.update(h)
+            let drives = await Task.detached { scan() }.value
+            if gen == self.generation { self.update(drives) }   // veraltete Ergebnisse verwerfen
         }
     }
 
-    func info(_ menu: NSMenu, _ text: String) {
-        menu.addItem(NSMenuItem(title: text, action: nil, keyEquivalent: ""))
+    func info(_ menu: NSMenu, _ text: String, indent: Int = 0) {
+        let m = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        m.indentationLevel = indent
+        menu.addItem(m)
     }
 
-    func update(_ h: Health?) {
-        let menu = NSMenu()
-        var alarms: [String] = []
+    func header(_ menu: NSMenu, _ text: String) {
+        let m = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        m.attributedTitle = NSAttributedString(string: text,
+            attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])
+        menu.addItem(m)
+    }
 
-        if let h {
-            if h.health != "PASSED"    { alarms.append("Health: \(h.health)") }
-            if h.crit != "0x00"        { alarms.append("Critical Warning: \(h.crit)") }
-            if h.media > 0             { alarms.append("Datenfehler: \(h.media)") }
-            if h.temp >= Cfg.maxTemp   { alarms.append("Temperatur: \(h.temp) °C") }
-            if h.used >= 80            { alarms.append("Verschleiß: \(h.used) %") }
-            if let last = readUnsafeLast(), h.unsafe > last {
-                alarms.append("Neuer Unsafe Shutdown (\(last) → \(h.unsafe))")
+    func alarms(for d: Drive) -> [String] {
+        guard let s = d.smart else { return [] }
+        var a: [String] = []
+        if s.health != "PASSED"     { a.append("Health: \(s.health)") }
+        if s.crit != "0x00"         { a.append("Critical Warning: \(s.crit)") }
+        if s.media > 0              { a.append("Datenfehler: \(s.media)") }
+        if s.temp >= Cfg.maxTemp    { a.append("Temperatur: \(s.temp) °C") }
+        if s.used >= Cfg.maxUsed    { a.append("Verschleiß: \(s.used) %") }
+        if !s.serial.isEmpty, s.unsafe >= 0 {
+            if let last = readUnsafeLast(s.serial), s.unsafe > last {
+                a.append("Neuer Unsafe Shutdown (\(last) → \(s.unsafe))")
             }
-            if h.unsafe >= 0 { writeUnsafeLast(h.unsafe) }
+            writeUnsafeLast(s.serial, s.unsafe)
+        }
+        return a.map { "\(d.label): \($0)" }
+    }
 
-            let dot = !alarms.isEmpty ? "🔴" : (h.temp >= Cfg.warnTemp ? "🟡" : "🟢")
-            item.button?.title = "\(dot) \(h.temp)°"
+    func update(_ drives: [Drive]) {
+        let menu = NSMenu()
+        var allAlarms: [String] = []
 
-            info(menu, "ssd_dock – \(h.model) (\(h.disk))")
-            menu.addItem(.separator())
-            info(menu, "Health: \(h.health)")
-            info(menu, "Temperatur: \(h.temp) °C")
-            info(menu, "Verschleiß: \(h.used) %")
-            info(menu, "Reserve: \(h.spare) %")
-            info(menu, "Unsafe Shutdowns: \(h.unsafe)")
-            info(menu, "Datenfehler: \(h.media)")
-            appendLog("\(h.disk) health=\(h.health) temp=\(h.temp)C used=\(h.used)% unsafe=\(h.unsafe) media=\(h.media)"
-                      + (alarms.isEmpty ? "" : " ALARM: " + alarms.joined(separator: ", ")) + " [app]")
-        } else {
-            alarms.append("ssd_dock nicht gefunden")
-            item.button?.title = "⚪️ SSD"
-            info(menu, "ssd_dock nicht gefunden")
-            appendLog("FEHLER: SSD nicht gefunden [app]")
+        // An- und Abstecken ins Log schreiben
+        let ids = Set(drives.map { "\($0.label) (\($0.model))" })
+        if let known {
+            for x in ids.subtracting(known) { appendLog("VERBUNDEN: \(x) [app]") }
+            for x in known.subtracting(ids) { appendLog("GETRENNT: \(x) [app]") }
+        }
+        known = ids
+
+        if drives.isEmpty {
+            info(menu, "Keine externen Laufwerke verbunden")
         }
 
-        if !alarms.isEmpty {
-            menu.addItem(.separator())
-            for a in alarms { info(menu, "⚠️ " + a) }
+        for (i, d) in drives.enumerated() {
+            if i > 0 { menu.addItem(.separator()) }
+            let a = alarms(for: d)
+            allAlarms += a
+
+            let dot: String
+            if let s = d.smart {
+                dot = !a.isEmpty ? "🔴" : (s.temp >= Cfg.warnTemp ? "🟡" : "🟢")
+            } else {
+                dot = "⚪️"
+            }
+            header(menu, "\(dot) \(d.label)")
+            info(menu, "\(d.model) · \(gb(d.size)) · \(d.proto) · \(d.disk)", indent: 1)
+
+            for v in d.volumes {
+                if v.mount == nil {
+                    info(menu, "\(v.name): nicht eingehängt", indent: 1)
+                } else if let free = v.free {
+                    info(menu, "\(v.name): \(gb(free)) frei", indent: 1)
+                }
+            }
+
+            if let s = d.smart {
+                info(menu, "Health: \(s.health) · \(s.temp) °C", indent: 1)
+                info(menu, "Verschleiß: \(s.used) % · Reserve: \(s.spare) %", indent: 1)
+                info(menu, "Unsafe Shutdowns: \(s.unsafe) · Datenfehler: \(s.media)", indent: 1)
+                appendLog("\(d.disk) \(d.label) health=\(s.health) temp=\(s.temp)C used=\(s.used)% unsafe=\(s.unsafe) media=\(s.media)"
+                          + (a.isEmpty ? "" : " ALARM: " + a.joined(separator: ", ")) + " [app]")
+            } else {
+                info(menu, d.proto == "USB" ? "SMART über USB nicht verfügbar"
+                                            : "SMART nicht verfügbar", indent: 1)
+            }
+            for x in a { info(menu, "⚠️ " + x, indent: 1) }
+        }
+
+        // Menüleiste: schlechtester Zustand + höchste Temperatur
+        let temps = drives.compactMap { $0.smart?.temp }.filter { $0 >= 0 }
+        if let maxT = temps.max() {
+            let dot = !allAlarms.isEmpty ? "🔴" : (maxT >= Cfg.warnTemp ? "🟡" : "🟢")
+            item.button?.title = "\(dot) \(maxT)°"
+        } else {
+            item.button?.title = allAlarms.isEmpty ? "⚪️ SSD" : "🔴 SSD"
         }
 
         let df = DateFormatter(); df.dateFormat = "HH:mm"
@@ -200,8 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         // Mitteilung nur, wenn sich der Alarm ändert (kein Spam alle 15 Min.)
-        let key = alarms.joined(separator: ", ")
-        if !alarms.isEmpty && key != lastAlert { notify(key) }
+        let key = allAlarms.joined(separator: ", ")
+        if !allAlarms.isEmpty && key != lastAlert { notify(key) }
         lastAlert = key
     }
 
@@ -216,8 +379,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

@@ -15,15 +15,18 @@ Ziel: SSD überwachen und optimal in macOS einbinden.
 
 ## Dateien
 - `ssd-monitor.sh` – CLI-Script (zsh), auf dem Mac getestet ✅, liegt auch in `~/bin/`
-- `main.swift` – Menüleisten-App (AppKit, ohne Xcode-Projekt), **noch nie kompiliert**
+- `main.swift` – Menüleisten-App (AppKit, ohne Xcode-Projekt), gebaut und läuft ✅;
+  erkennt alle externen Laufwerke automatisch (DiskArbitration + `diskutil list`, KEIN
+  `diskutil info` – blockiert bei USB aus der App heraus), SMART nur bei Nicht-USB
 - `build.sh` – baut mit `swiftc` nach `~/Applications/SSD-Monitor.app`, ad-hoc signiert
 - Log beider Varianten: `~/Library/Application Support/ssd-monitor/ssd-monitor.log`
 - Kopie der App-Quellen auch in `~/bin/SSDMonitor/`
 
 ## Offene Schritte
-1. App bauen (`./build.sh`), Compilerfehler beheben, testen (Menü, Mitteilung, „Beim Login starten“)
+1. ✅ App gebaut, Menü und „Beim Login starten“ getestet. Offen: Alarm-Mitteilung auf
+   `UserNotifications` umstellen (osascript erscheint als „Skript-Editor“), An-/Abstecken testen
 2. launchd-Job für das Script ist NICHT eingerichtet – die App übernimmt die regelmäßige Prüfung
-3. Seriennummer aus dem Code in eine Konfigurationsdatei auslagern (vor einer Veröffentlichung)
+3. ✅ App ohne Seriennummer; nur `ssd-monitor.sh` hat sie noch fest drin (vor Veröffentlichung)
 4. SSD optimal nutzen:
    - entscheiden, was auf die SSD kommt (z. B. Fotos/RAW der Astrofotografie, Downloads, VMs,
      große Bibliotheken) – System und Benutzerordner NICHT auslagern

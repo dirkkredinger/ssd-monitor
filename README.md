@@ -1,12 +1,15 @@
 # SSD-Monitor
 
-Kleine macOS-Menüleisten-App (plus CLI-Script) zur Überwachung einer NVMe-SSD,
-z. B. im UGREEN-Dock für den Mac mini. Liest **nur** SMART-Werte über `smartctl` –
-verändert nichts an der SSD.
+Kleine macOS-Menüleisten-App (plus CLI-Script) zur Überwachung externer SSDs,
+z. B. einer NVMe-SSD im UGREEN-Dock für den Mac mini. Liest **nur** Werte über
+`smartctl` und DiskArbitration – verändert nichts an den Laufwerken.
 
 ## Funktionen
-- Menüleiste: 🟢 / 🟡 (≥ 60 °C) / 🔴 (Alarm) + Temperatur
-- Werte: Health, Temperatur, Verschleiß, Reserve, Unsafe Shutdowns, Datenfehler
+- Erkennt **alle externen Laufwerke automatisch**, auch direkt beim Anstecken/Auswerfen
+- Menüleiste: 🟢 / 🟡 (≥ 60 °C) / 🔴 (Alarm) + höchste Temperatur aller SSDs
+- Je Laufwerk: Volumes, freier Speicher, Modell, Größe, Anschluss
+- SMART (nur bei PCIe/Thunderbolt/USB4): Health, Temperatur, Verschleiß, Reserve,
+  Unsafe Shutdowns, Datenfehler. Über USB-Adapter gibt macOS kein SMART weiter (⚪️).
 - Prüfung alle 15 Minuten, Mitteilung bei Alarm (einmal pro Problem)
 - Log: `~/Library/Application Support/ssd-monitor/ssd-monitor.log`
 - Option „Beim Login starten“
@@ -17,8 +20,8 @@ verändert nichts an der SSD.
 - Command Line Tools (`xcode-select --install`), Xcode nicht nötig
 
 ## Konfiguration
-Seriennummer der SSD in `main.swift` (`Cfg.serial`) bzw. `ssd-monitor.sh` (`SERIAL`) eintragen.
-Ermitteln mit: `smartctl -i diskN`
+Die App braucht keine Konfiguration. Nur das CLI-Script prüft eine feste SSD:
+Seriennummer in `ssd-monitor.sh` (`SERIAL`) eintragen, ermitteln mit `smartctl -i diskN`.
 
 ## Bauen
 ```
